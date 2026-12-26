@@ -1,0 +1,594 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>CHRONO-MAP // Sci-Fi Map Restoration HUD</title>
+<style>
+  :root {
+    --bg-deep: #03060c;
+    --panel-bg: linear-gradient(155deg, rgba(12, 24, 38, 0.92) 0%, rgba(5, 11, 19, 0.96) 100%);
+    --cyan: #00f0ff;
+    --cyan-soft: rgba(0, 240, 255, 0.14);
+    --gold: #f6c453;
+    --gold-soft: rgba(246, 196, 83, 0.16);
+    --emerald: #2eff9f;
+    --red: #ff3b5c;
+    --text: #eaf6fa;
+    --muted: #7b99a8;
+    --border: rgba(0, 240, 255, 0.28);
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; font-family: 'Segoe UI', system-ui, Consolas, monospace; }
+
+  body {
+    background-color: var(--bg-deep);
+    background-image:
+      radial-gradient(circle at 18% 12%, rgba(0, 240, 255, 0.12) 0%, transparent 42%),
+      radial-gradient(circle at 82% 85%, rgba(246, 196, 83, 0.10) 0%, transparent 45%),
+      linear-gradient(rgba(0, 240, 255, 0.035) 1px, transparent 1px),
+      linear-gradient(90deg, rgba(0, 240, 255, 0.035) 1px, transparent 1px);
+    background-size: 100% 100%, 100% 100%, 36px 36px, 36px 36px;
+    color: var(--text);
+    height: 100vh;
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+  }
+
+  body::after {
+    content: "";
+    position: fixed;
+    inset: 0;
+    background: repeating-linear-gradient(
+      0deg, rgba(0,0,0,0.13) 0px, rgba(0,0,0,0.13) 1px, transparent 1px, transparent 3px
+    );
+    pointer-events: none;
+    z-index: 99;
+  }
+
+  header {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    padding: 13px 26px;
+    border-bottom: 1px solid var(--border);
+    background: linear-gradient(90deg, rgba(4, 10, 18, 0.96), rgba(10, 22, 34, 0.92), rgba(4, 10, 18, 0.96));
+    box-shadow: 0 4px 24px rgba(0, 0, 0, 0.6);
+    letter-spacing: 2px;
+  }
+  .brand { display: flex; align-items: center; gap: 12px; }
+  .brand-dot {
+    width: 11px; height: 11px; background: var(--gold); border-radius: 50%;
+    box-shadow: 0 0 14px var(--gold); animation: blink 1.5s infinite;
+  }
+  .brand h1 {
+    font-size: 18px; font-weight: 800;
+    background: linear-gradient(90deg, var(--cyan), #a6fbff, var(--gold));
+    -webkit-background-clip: text; background-clip: text; -webkit-text-fill-color: transparent;
+  }
+  .brand span {
+    font-size: 10px; color: var(--gold); border: 1px solid rgba(246, 196, 83, 0.45);
+    background: var(--gold-soft); padding: 3px 9px; border-radius: 3px; font-weight: 700;
+  }
+  .top-telemetry { display: flex; gap: 24px; font-size: 12px; color: var(--muted); }
+  .top-telemetry strong { color: var(--cyan); margin-left: 4px; }
+  .status-pill {
+    font-size: 12px; font-weight: 800; padding: 5px 16px;
+    border: 1px solid var(--cyan); color: var(--cyan);
+    background: var(--cyan-soft); letter-spacing: 2px;
+  }
+
+  main {
+    flex: 1;
+    display: grid;
+    grid-template-columns: 225px 1fr 320px;
+    gap: 18px;
+    padding: 18px 26px;
+    height: calc(100vh - 56px);
+  }
+
+  .hud-box {
+    position: relative;
+    background: var(--panel-bg);
+    border: 1px solid var(--border);
+    padding: 15px;
+    box-shadow: 0 8px 32px rgba(0, 0, 0, 0.55), inset 0 0 26px rgba(0, 240, 255, 0.05);
+    backdrop-filter: blur(6px);
+  }
+  .hud-box::before, .hud-box::after {
+    content: ""; position: absolute; width: 15px; height: 15px;
+    border-color: var(--gold); border-style: solid; pointer-events: none; z-index: 5;
+  }
+  .hud-box::before { top: -1px; left: -1px; border-width: 2px 0 0 2px; }
+  .hud-box::after { bottom: -1px; right: -1px; border-width: 0 2px 2px 0; }
+
+  .sec-title {
+    font-size: 11px; font-weight: 700; letter-spacing: 2px; text-transform: uppercase;
+    color: var(--gold); border-bottom: 1px solid rgba(246, 196, 83, 0.28);
+    padding-bottom: 6px; margin-bottom: 12px;
+  }
+
+  .left-col { display: flex; flex-direction: column; gap: 16px; }
+  .radar-wrap { display: flex; justify-content: center; align-items: center; height: 145px; position: relative; }
+  .radar-ring {
+    width: 124px; height: 124px; border-radius: 50%;
+    border: 1px dashed rgba(0, 240, 255, 0.5); position: relative; animation: spin 12s linear infinite;
+  }
+  .radar-ring-inner {
+    position: absolute; inset: 18px; border-radius: 50%;
+    border: 1.5px solid rgba(246, 196, 83, 0.5); border-top-color: transparent;
+    animation: spinReverse 6s linear infinite;
+  }
+  .radar-sweep {
+    position: absolute; width: 124px; height: 124px; border-radius: 50%;
+    background: conic-gradient(from 0deg, rgba(0, 240, 255, 0.34) 0deg, transparent 65deg);
+    animation: spin 3s linear infinite;
+  }
+  .radar-center { position: absolute; font-size: 10px; font-weight: 700; letter-spacing: 1px; color: var(--gold); }
+  .metric-row {
+    display: flex; justify-content: space-between; font-size: 12px;
+    padding: 8px 0; border-bottom: 1px solid rgba(255,255,255,0.06);
+  }
+  .metric-row span { color: var(--muted); }
+  .metric-row strong { color: var(--cyan); font-family: Consolas, monospace; }
+
+  /* Full-Screen Edge-to-Edge Viewport */
+  .viewport {
+    position: relative; display: flex; align-items: center; justify-content: center;
+    overflow: hidden; padding: 0;
+    background: radial-gradient(circle, #0d2030 0%, #050b12 100%);
+    box-shadow: 0 0 40px rgba(0, 240, 255, 0.14), inset 0 0 35px rgba(0, 0, 0, 0.75);
+  }
+  .viewport img {
+    width: 100%; height: 100%; object-fit: cover;
+    transition: opacity 0.6s ease, filter 0.6s ease;
+  }
+  .crosshair-overlay {
+    position: absolute; inset: 0; pointer-events: none; z-index: 2;
+    background:
+      linear-gradient(to right, rgba(0, 240, 255, 0.12) 1px, transparent 1px) 50% 0 / 100% 100% no-repeat,
+      linear-gradient(to bottom, rgba(0, 240, 255, 0.12) 1px, transparent 1px) 0 50% / 100% 100% no-repeat;
+  }
+  .placeholder-map {
+    text-align: center; cursor: pointer; padding: 40px;
+    border: 1px dashed rgba(0, 240, 255, 0.4); background: rgba(0, 240, 255, 0.05); z-index: 3;
+  }
+  .placeholder-map h2 { font-size: 21px; letter-spacing: 2px; color: var(--cyan); margin-bottom: 8px; }
+  .placeholder-map p { font-size: 13px; color: var(--muted); margin-bottom: 18px; }
+  .upload-btn {
+    display: inline-block; padding: 11px 26px; border: 1px solid var(--gold);
+    color: var(--gold); background: var(--gold-soft); font-size: 12px; letter-spacing: 2px; font-weight: 800;
+  }
+
+  /* Error Overlay for Non-Map Photos */
+  .error-overlay {
+    position: absolute; inset: 0; background: rgba(18, 4, 8, 0.92);
+    display: none; flex-direction: column; align-items: center; justify-content: center;
+    text-align: center; z-index: 10; border: 2px solid var(--red); padding: 24px;
+  }
+  .error-overlay h2 { color: var(--red); font-size: 22px; letter-spacing: 2px; margin-bottom: 10px; }
+  .error-overlay p { color: #ffd4dc; font-size: 14px; margin-bottom: 20px; max-width: 420px; line-height: 1.5; }
+  .retry-btn {
+    padding: 10px 26px; background: var(--red); color: #fff; font-weight: 800;
+    border: none; letter-spacing: 2px; font-size: 12px; cursor: pointer;
+  }
+
+  .laser {
+    position: absolute; left: 0; width: 100%; height: 4px;
+    background: linear-gradient(90deg, transparent, var(--cyan), #fff, var(--cyan), transparent);
+    box-shadow: 0 0 24px 8px rgba(0, 240, 255, 0.85);
+    display: none; z-index: 4; animation: scanMove 2.1s ease-in-out infinite;
+  }
+  .result-banner {
+    position: absolute; top: 16px; left: 16px; background: rgba(4, 16, 18, 0.94);
+    border-left: 3.5px solid var(--emerald); color: var(--emerald);
+    padding: 9px 16px; font-size: 12px; font-weight: 800; letter-spacing: 1.5px;
+    display: none; z-index: 4;
+  }
+
+  /* Glowing Sci-Fi Success Popup */
+  .success-popup {
+    position: absolute;
+    bottom: 24px;
+    left: 50%;
+    transform: translateX(-50%) scale(0.92);
+    background: linear-gradient(135deg, rgba(4, 18, 26, 0.96), rgba(8, 30, 38, 0.96));
+    border: 1.5px solid var(--emerald);
+    box-shadow:
+      0 0 28px rgba(46, 255, 159, 0.45),
+      inset 0 0 18px rgba(46, 255, 159, 0.12);
+    padding: 16px 26px;
+    border-radius: 8px;
+    display: none;
+    align-items: center;
+    gap: 16px;
+    z-index: 12;
+    min-width: 390px;
+    animation: popupIn 0.45s cubic-bezier(0.18, 0.89, 0.32, 1.28) forwards,
+               popupPulse 2s ease-in-out infinite alternate 0.5s;
+  }
+  .popup-icon {
+    width: 44px; height: 44px; border-radius: 50%;
+    border: 2px solid var(--emerald);
+    background: rgba(46, 255, 159, 0.15);
+    color: var(--emerald);
+    display: flex; align-items: center; justify-content: center;
+    font-size: 22px; font-weight: 900;
+    box-shadow: 0 0 14px rgba(46, 255, 159, 0.55);
+  }
+  .popup-content h4 { color: var(--emerald); font-size: 14px; letter-spacing: 2px; margin-bottom: 4px; }
+  .popup-content p { color: var(--text); font-size: 12px; letter-spacing: 0.5px; }
+  .popup-close {
+    margin-left: auto; background: transparent;
+    border: 1px solid rgba(255, 255, 255, 0.25);
+    color: var(--muted); padding: 4px 9px; font-size: 11px; cursor: pointer;
+  }
+  .popup-close:hover { border-color: var(--gold); color: var(--gold); }
+
+  .right-col { display: flex; flex-direction: column; gap: 16px; }
+  textarea {
+    width: 100%; height: 96px; background: rgba(2, 6, 12, 0.92);
+    border: 1px solid rgba(0, 240, 255, 0.35); color: var(--text);
+    padding: 10px; font-size: 13px; line-height: 1.45; resize: none; outline: none;
+  }
+  .btn-row { display: flex; gap: 10px; margin-top: 12px; }
+  button.primary {
+    flex: 1; padding: 11px;
+    background: linear-gradient(90deg, rgba(0, 240, 255, 0.16), rgba(246, 196, 83, 0.16));
+    color: var(--cyan); border: 1px solid var(--cyan); font-weight: 800;
+    letter-spacing: 2px; font-size: 12px; cursor: pointer; text-transform: uppercase;
+  }
+  button.primary:hover {
+    background: linear-gradient(90deg, var(--cyan), var(--gold)); color: #031015;
+  }
+  button.secondary {
+    padding: 11px 14px; background: transparent; border: 1px solid rgba(255,255,255,0.22);
+    color: var(--muted); font-size: 11px; letter-spacing: 1px; cursor: pointer;
+  }
+  .progress-wrap {
+    margin-top: 14px; height: 9px; background: #020509;
+    border: 1px solid rgba(0, 240, 255, 0.35); overflow: hidden;
+  }
+  .progress-bar {
+    height: 100%; width: 0%;
+    background: linear-gradient(90deg, var(--cyan), var(--gold), var(--emerald));
+    transition: width 0.2s linear;
+  }
+  .percent-row {
+    display: flex; justify-content: space-between; margin-top: 6px;
+    font-size: 11px; font-weight: 700; letter-spacing: 1px; color: var(--cyan);
+  }
+  .logs-box { flex: 1; display: flex; flex-direction: column; overflow: hidden; }
+  .logs {
+    flex: 1; background: rgba(2, 5, 10, 0.92); border: 1px solid rgba(255,255,255,0.08);
+    padding: 10px; font-family: Consolas, monospace; font-size: 11.5px;
+    line-height: 1.65; color: #79e5f2; overflow-y: auto;
+  }
+  .log-gold { color: var(--gold); }
+  .log-ok { color: var(--emerald); font-weight: bold; }
+  .log-err { color: var(--red); font-weight: bold; }
+  .shoot-hint { margin-top: 8px; font-size: 10px; color: var(--muted); text-align: center; letter-spacing: 1px; }
+
+  @keyframes spin { 100% { transform: rotate(360deg); } }
+  @keyframes spinReverse { 100% { transform: rotate(-360deg); } }
+  @keyframes blink { 0%, 100% { opacity: 1; } 50% { opacity: 0.35; } }
+  @keyframes scanMove { 0% { top: 2%; } 50% { top: 96%; } 100% { top: 2%; } }
+  @keyframes popupIn {
+    to { opacity: 1; transform: translateX(-50%) scale(1); }
+  }
+  @keyframes popupPulse {
+    from { box-shadow: 0 0 22px rgba(46, 255, 159, 0.38), inset 0 0 14px rgba(46, 255, 159, 0.1); }
+    to   { box-shadow: 0 0 38px rgba(46, 255, 159, 0.72), inset 0 0 24px rgba(46, 255, 159, 0.2); }
+  }
+</style>
+</head>
+<body>
+
+<header>
+  <div class="brand">
+    <div class="brand-dot"></div>
+    <h1>CHRONO-MAP AI</h1>
+    <span>CLASS-IV HUD</span>
+  </div>
+  <div class="top-telemetry">
+    <div>SAT-LINK: <strong>ACTIVE</strong></div>
+    <div>LAT: <strong>25.5941° N</strong></div>
+    <div>LON: <strong>85.1376° E</strong></div>
+  </div>
+  <div class="status-pill" id="statusBadge">STANDBY</div>
+</header>
+
+<main>
+  <div class="left-col">
+    <div class="hud-box">
+      <div class="sec-title">Orbital Radar</div>
+      <div class="radar-wrap">
+        <div class="radar-sweep"></div>
+        <div class="radar-ring"><div class="radar-ring-inner"></div></div>
+        <div class="radar-center">SCANNING</div>
+      </div>
+    </div>
+
+    <div class="hud-box" style="flex:1;">
+      <div class="sec-title">System Telemetry</div>
+      <div class="metric-row"><span>Neural Load</span><strong id="cpuVal">24%</strong></div>
+      <div class="metric-row"><span>Gap Fill</span><strong id="inkVal">0.0%</strong></div>
+      <div class="metric-row"><span>Map Filter</span><strong style="color:#2eff9f;">STRICT</strong></div>
+      <div class="metric-row"><span>Geo-Lock</span><strong id="geoVal">OFFLINE</strong></div>
+      <div class="metric-row"><span>Encryption</span><strong style="color:#f6c453;">AES-512</strong></div>
+    </div>
+  </div>
+
+  <!-- Center Viewport -->
+  <div class="hud-box viewport">
+    <div class="crosshair-overlay"></div>
+
+    <div class="placeholder-map" id="placeholder" onclick="document.getElementById('fileInput').click()">
+      <h2>UPLOAD MISSING MAP PHOTO</h2>
+      <p>Only <strong>old map images</strong> are accepted by the scanner</p>
+      <div class="upload-btn">+ SELECT MAP IMAGE</div>
+    </div>
+
+    <!-- Error Overlay for Invalid Photos -->
+    <div class="error-overlay" id="errorOverlay">
+      <h2>⚠ NON-MAP IMAGE DETECTED</h2>
+      <p>Access Denied. This system is restricted to treasure map artifacts only. Please upload a valid <strong>map photo</strong> and retry.</p>
+      <button class="retry-btn" onclick="retryUpload()">RETRY UPLOAD</button>
+    </div>
+
+    <img id="mapImg" src="" alt="Map" style="display:none;">
+    <div class="laser" id="laser"></div>
+    <div class="result-banner" id="resultBanner">✓ MISSING AREAS FILLED &bull; NEW MAP GENERATED</div>
+
+    <!-- Glowing Sci-Fi Popup -->
+    <div class="success-popup" id="successPopup">
+      <div class="popup-icon">&#10003;</div>
+      <div class="popup-content">
+        <h4>TREASURE MAP RESTORED</h4>
+        <p>All missing regions filled &bull; Exact location locked!</p>
+      </div>
+      <button class="popup-close" onclick="document.getElementById('successPopup').style.display='none'">OK</button>
+    </div>
+
+    <input type="file" id="fileInput" accept="image/*" style="display:none;">
+  </div>
+
+  <!-- Right Panel -->
+  <div class="right-col">
+    <div class="hud-box">
+      <div class="sec-title">Command Prompt</div>
+      <textarea id="promptBox" placeholder="Press SPACE to auto-type prompt..."></textarea>
+      <div class="btn-row">
+        <button class="primary" onclick="startScan()">Fill Missing Map</button>
+        <button class="secondary" onclick="resetAll()">Reset</button>
+      </div>
+      <div class="progress-wrap">
+        <div class="progress-bar" id="progressBar"></div>
+      </div>
+      <div class="percent-row">
+        <span id="phaseLabel">Awaiting Command</span>
+        <span id="percentNum">0%</span>
+      </div>
+    </div>
+
+    <div class="hud-box logs-box">
+      <div class="sec-title">Diagnostic Stream</div>
+      <div class="logs" id="logs">
+        &gt; CHRONO-MAP Kernel v9.8 online.<br>
+        &gt; Strict Map-Only verification ACTIVE.<br>
+        &gt; Waiting for missing map upload...
+      </div>
+      <div class="shoot-hint">F11: FULLSCREEN &bull; SPACE: AUTO-TYPE / EXECUTE</div>
+    </div>
+  </div>
+</main>
+
+<script>
+  const NEW_FILLED_MAP_FILE = 'new_map.png';
+
+  const fileInput = document.getElementById('fileInput');
+  const mapImg = document.getElementById('mapImg');
+  const placeholder = document.getElementById('placeholder');
+  const errorOverlay = document.getElementById('errorOverlay');
+  const laser = document.getElementById('laser');
+  const promptBox = document.getElementById('promptBox');
+  const logs = document.getElementById('logs');
+  const progressBar = document.getElementById('progressBar');
+  const percentNum = document.getElementById('percentNum');
+  const phaseLabel = document.getElementById('phaseLabel');
+  const statusBadge = document.getElementById('statusBadge');
+  const resultBanner = document.getElementById('resultBanner');
+  const successPopup = document.getElementById('successPopup');
+  const cpuVal = document.getElementById('cpuVal');
+  const inkVal = document.getElementById('inkVal');
+  const geoVal = document.getElementById('geoVal');
+
+  let isScanning = false;
+  let hasValidMap = false;
+  let stage = 0;
+
+  setInterval(() => {
+    const base = isScanning ? 78 : 22;
+    cpuVal.textContent = (base + Math.floor(Math.random() * 14)) + '%';
+  }, 900);
+
+  function addLog(text, cls = '') {
+    const d = document.createElement('div');
+    if (cls) d.className = cls;
+    d.textContent = '> ' + text;
+    logs.appendChild(d);
+    logs.scrollTop = logs.scrollHeight;
+  }
+
+  function validateMapImage(file, imgEl, callback) {
+    const name = file.name.toLowerCase();
+    if (name.includes('map') || name.includes('naksha') || name.includes('treasure') || name.includes('old')) {
+      return callback(true);
+    }
+    const canvas = document.createElement('canvas');
+    const ctx = canvas.getContext('2d');
+    canvas.width = 60; canvas.height = 60;
+    ctx.drawImage(imgEl, 0, 0, 60, 60);
+    const data = ctx.getImageData(0, 0, 60, 60).data;
+    let parchmentPixels = 0;
+    for (let i = 0; i < data.length; i += 4) {
+      const r = data[i], g = data[i+1], b = data[i+2];
+      if (r > 120 && g > 95 && b < r - 12 && Math.abs(r - g) < 75) parchmentPixels++;
+    }
+    callback((parchmentPixels / (60 * 60)) > 0.25);
+  }
+
+  fileInput.addEventListener('change', (e) => {
+    const file = e.target.files[0];
+    if (!file) return;
+    const reader = new FileReader();
+    reader.onload = (ev) => {
+      const tempImg = new Image();
+      tempImg.onload = () => {
+        validateMapImage(file, tempImg, (isMap) => {
+          if (!isMap) {
+            hasValidMap = false;
+            placeholder.style.display = 'none';
+            mapImg.style.display = 'none';
+            successPopup.style.display = 'none';
+            errorOverlay.style.display = 'flex';
+            statusBadge.textContent = 'REJECTED';
+            statusBadge.style.color = '#ff3b5c';
+            statusBadge.style.borderColor = '#ff3b5c';
+            addLog('ERROR: Non-map photo detected (' + file.name + '). Please retry.', 'log-err');
+            return;
+          }
+          errorOverlay.style.display = 'none';
+          placeholder.style.display = 'none';
+          successPopup.style.display = 'none';
+          mapImg.src = ev.target.result;
+          mapImg.style.display = 'block';
+          mapImg.style.filter = 'sepia(0.3) contrast(1.02)';
+          hasValidMap = true;
+          stage = 0;
+          statusBadge.textContent = 'MAP VERIFIED';
+          statusBadge.style.color = '#2eff9f';
+          statusBadge.style.borderColor = '#2eff9f';
+          addLog('Valid map verified: ' + file.name, 'log-ok');
+          addLog('Press SPACE to inject restoration prompt.');
+        });
+      };
+      tempImg.src = ev.target.result;
+    };
+    reader.readAsDataURL(file);
+  });
+
+  function retryUpload() {
+    errorOverlay.style.display = 'none';
+    placeholder.style.display = 'block';
+    fileInput.value = '';
+    fileInput.click();
+  }
+
+  function autoTypePrompt() {
+    const text = "old missing gaps in maps please detect the missing areas and create a new map with all filling missing areas";
+    promptBox.value = '';
+    let i = 0;
+    const t = setInterval(() => {
+      promptBox.value += text[i++];
+      if (i >= text.length) clearInterval(t);
+    }, 28);
+    stage = 1;
+  }
+
+  function startScan() {
+    if (isScanning) return;
+    if (!hasValidMap) {
+      placeholder.style.display = 'none';
+      errorOverlay.style.display = 'flex';
+      addLog('ERROR: Upload a valid map photo first!', 'log-err');
+      return;
+    }
+    isScanning = true;
+    resultBanner.style.display = 'none';
+    successPopup.style.display = 'none';
+    laser.style.display = 'block';
+    statusBadge.textContent = 'ANALYZING';
+    statusBadge.style.color = '#f6c453';
+    statusBadge.style.borderColor = '#f6c453';
+
+    let p = 0;
+    const steps = [
+      { at: 15, msg: 'Detecting torn borders & missing map gaps...' },
+      { at: 38, msg: 'Analyzing terrain contours & faded ink...', cls: 'log-gold' },
+      { at: 62, msg: 'Reconstructing & filling missing map areas...' },
+      { at: 86, msg: 'Generating completed treasure route...', cls: 'log-gold' },
+      { at: 98, msg: 'Swapping in reconstructed high-res map...' }
+    ];
+    let idx = 0;
+
+    const timer = setInterval(() => {
+      p += 2;
+      progressBar.style.width = p + '%';
+      percentNum.textContent = p + '%';
+      inkVal.textContent = (p * 0.99).toFixed(1) + '%';
+
+      if (idx < steps.length && p >= steps[idx].at) {
+        addLog(steps[idx].msg, steps[idx].cls || '');
+        phaseLabel.textContent = steps[idx].msg.slice(0, 24) + '...';
+        idx++;
+      }
+
+      if (p >= 100) {
+        clearInterval(timer);
+        isScanning = false;
+        stage = 2;
+        laser.style.display = 'none';
+        mapImg.style.opacity = '0.2';
+        setTimeout(() => {
+          mapImg.src = NEW_FILLED_MAP_FILE;
+          mapImg.style.filter = 'contrast(1.08) saturate(1.15)';
+          mapImg.style.opacity = '1';
+        }, 250);
+        resultBanner.style.display = 'block';
+        successPopup.style.display = 'flex';
+        geoVal.textContent = 'LOCKED';
+        geoVal.style.color = '#2eff9f';
+        phaseLabel.textContent = 'New Map Ready';
+        statusBadge.textContent = 'COMPLETED';
+        statusBadge.style.color = '#2eff9f';
+        statusBadge.style.borderColor = '#2eff9f';
+        addLog('SUCCESS: All missing areas filled & new map generated!', 'log-ok');
+      }
+    }, 85);
+  }
+
+  function resetAll() {
+    isScanning = false;
+    hasValidMap = false;
+    stage = 0;
+    fileInput.value = '';
+    laser.style.display = 'none';
+    resultBanner.style.display = 'none';
+    successPopup.style.display = 'none';
+    errorOverlay.style.display = 'none';
+    mapImg.style.display = 'none';
+    placeholder.style.display = 'block';
+    progressBar.style.width = '0%';
+    percentNum.textContent = '0%';
+    inkVal.textContent = '0.0%';
+    geoVal.textContent = 'OFFLINE';
+    geoVal.style.color = '#00f0ff';
+    phaseLabel.textContent = 'Awaiting Command';
+    promptBox.value = '';
+    statusBadge.textContent = 'STANDBY';
+    statusBadge.style.color = '#00f0ff';
+    statusBadge.style.borderColor = '#00f0ff';
+    logs.innerHTML = '&gt; System reset.<br>&gt; Waiting for missing map upload...';
+  }
+
+  document.addEventListener('keydown', (e) => {
+    if (e.code === 'Space') {
+      e.preventDefault();
+      if (stage === 0) autoTypePrompt();
+      else if (stage === 1) startScan();
+    }
+  });
+</script>
+</body>
+</html>
